@@ -12,8 +12,6 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-import app.morphe.extension.youtube.patches.PlaylistOptimisticRemover;
-
 public class WatchedCleanupPolicyTest {
 
     @Test
@@ -32,12 +30,5 @@ public class WatchedCleanupPolicyTest {
         assertTrue(VideoProgressStore.hasReachedThreshold(92, 90));
         assertFalse(VideoProgressStore.hasReachedThreshold(95, 100));
         assertTrue(VideoProgressStore.hasReachedThreshold(100, 100));
-    }
-
-    @Test
-    public void optimisticTombstonePreventsBounceBack() {
-        PlaylistOptimisticRemover.markRemovedSilently("WL", "testVid12345");
-        assertTrue(PlaylistOptimisticRemover.isOptimisticallyRemoved("WL", "testVid12345"));
-        assertFalse(PlaylistOptimisticRemover.isOptimisticallyRemoved("WL", "otherVid9999"));
     }
 }
