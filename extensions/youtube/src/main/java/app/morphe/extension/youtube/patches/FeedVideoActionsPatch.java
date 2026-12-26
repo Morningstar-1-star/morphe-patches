@@ -8,12 +8,16 @@
 
 package app.morphe.extension.youtube.patches;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Handler;
@@ -24,6 +28,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.support.v7.widget.RecyclerView;
 import android.text.TextUtils;
+import android.util.Pair;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -71,6 +76,7 @@ import app.morphe.extension.youtube.patches.utils.EntityKeys;
 import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
 import app.morphe.extension.youtube.patches.utils.FlyoutUtils;
 import app.morphe.extension.youtube.patches.utils.requests.GetPlaylistItemsRequest;
+import app.morphe.extension.youtube.patches.utils.requests.GetPlaylistsRequest;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.NavigationBar;
 
@@ -233,6 +239,24 @@ public final class FeedVideoActionsPatch {
      * The videos of the Watch later playlist, with the id of their entry in the playlist if it's known.
      */
     private static final Map<String, String> savedVideos = new ConcurrentHashMap<>();
+    /**
+     * Videos saved to other playlists: maps videoId -> "playlistId|initialLetter" so the save badge
+     * shows a checkmark plus the first letter of the playlist even if not in Watch Later.
+     */
+    private static final String OTHER_PLAYLIST_PREFS = "morphe_other_playlist_badges";
+    private static final String OTHER_PLAYLIST_KEY = "entries";
+    private static final Map<String, String> savedOtherPlaylistBadges = new ConcurrentHashMap<>();
+    private static final Map<String, String> playlistTitles = new ConcurrentHashMap<>();
+    private static volatile boolean otherPlaylistBadgesLoaded;
+    private static volatile boolean playlistTitlesFetching;
+    private static final Paint PLAYLIST_LETTER_BG_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint PLAYLIST_LETTER_TEXT_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
+    static {
+        PLAYLIST_LETTER_BG_PAINT.setColor(Color.WHITE);
+        PLAYLIST_LETTER_TEXT_PAINT.setColor(Color.BLACK);
+        PLAYLIST_LETTER_TEXT_PAINT.setTypeface(Typeface.DEFAULT_BOLD);
+        PLAYLIST_LETTER_TEXT_PAINT.setTextAlign(Paint.Align.CENTER);
+    }
     /** Used only on the main thread. */
     private static long savedVideosFetchTime;
     /** Used only on the main thread. */
@@ -593,14 +617,26 @@ public final class FeedVideoActionsPatch {
                     canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), radius, backgroundPaint);
                 }
 
+                boolean inWatchLater = videoId != null && savedVideos.containsKey(videoId);
+                String otherInitial = (!inWatchLater && videoId != null) ? getOtherPlaylistInitial(videoId) : null;
                 Drawable icon = isQueue ? getQueueIcon()
-                        : getWatchLaterIcon(videoId != null && savedVideos.containsKey(videoId));
+                        : getWatchLaterIcon(inWatchLater || otherInitial != null);
                 if (icon != null) {
                     final int iconSize = bounds.width() * BADGE_ICON_DP / BADGE_SIZE_DP;
                     final int left = bounds.centerX() - iconSize / 2;
                     final int top = bounds.centerY() - iconSize / 2;
                     icon.setBounds(left, top, left + iconSize, top + iconSize);
                     icon.draw(canvas);
+                }
+                if (!isQueue && otherInitial != null) {
+                    float pillR = Math.max(6f, bounds.width() * 0.24f);
+                    float pillCx = bounds.right - pillR * 0.85f;
+                    float pillCy = bounds.bottom - pillR * 0.85f;
+                    canvas.drawCircle(pillCx, pillCy, pillR, PLAYLIST_LETTER_BG_PAINT);
+                    PLAYLIST_LETTER_TEXT_PAINT.setTextSize(pillR * 1.45f);
+                    Paint.FontMetrics fm = PLAYLIST_LETTER_TEXT_PAINT.getFontMetrics();
+                    float textY = pillCy - (fm.ascent + fm.descent) * 0.5f;
+                    canvas.drawText(otherInitial, pillCx, textY, PLAYLIST_LETTER_TEXT_PAINT);
                 }
             }
         }
@@ -1753,6 +1789,138 @@ public final class FeedVideoActionsPatch {
      *
      * @param playlistId Playlist of the request, before it's redirected to the playlist of the setting.
      */
+    /**
+     * Called by {@link app.morphe.extension.youtube.patches.playback.VideoProgressStore}
+     * after auto-removing a watched video from a playlist so badges update right away.
+     */
+    public static void onVideoRemovedFromPlaylist(String playlistId, String videoId) {
+        if (playlistId == null || videoId == null) return;
+        if (getSavedVideosPlaylistId().equals(playlistId)
+                || SaveToWatchLaterPatch.WATCH_LATER_PLAYLIST_ID.equals(playlistId)) {
+            savedVideos.remove(videoId);
+            savedVideosChanges.incrementAndGet();
+        }
+        String existing = savedOtherPlaylistBadges.get(videoId);
+        if (existing != null && existing.startsWith(playlistId + "|")) {
+            savedOtherPlaylistBadges.remove(videoId);
+            persistOtherPlaylistBadgesAsync();
+        }
+        Utils.runOnMainThread(FeedVideoActionsPatch::updateWatchLaterBadges);
+    }
+
+    @Nullable
+    private static String getOtherPlaylistInitial(String videoId) {
+        ensureOtherPlaylistBadgesLoaded();
+        String entry = savedOtherPlaylistBadges.get(videoId);
+        if (entry == null || entry.isEmpty()) return null;
+        int sep = entry.indexOf('|');
+        String initial = sep >= 0 ? entry.substring(sep + 1) : entry;
+        return initial.isEmpty() ? null : initial;
+    }
+
+    private static String resolvePlaylistInitial(String playlistId) {
+        String title = playlistTitles.get(playlistId);
+        if ((title == null || title.isEmpty())
+                && playlistId.equals(Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.get())) {
+            title = Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_TITLE.get();
+        }
+        if (title != null) {
+            String trimmed = title.trim();
+            if (!trimmed.isEmpty()) {
+                int cp = trimmed.codePointAt(0);
+                return new String(Character.toChars(Character.toUpperCase(cp)));
+            }
+        }
+        return "P";
+    }
+
+    private static void fetchPlaylistTitlesIfNeeded(String targetPlaylistId, String targetVideoId) {
+        if (playlistTitles.containsKey(targetPlaylistId) || playlistTitlesFetching || AuthUtils.isNotLoggedIn()) {
+            return;
+        }
+        playlistTitlesFetching = true;
+        Map<String, String> headers = AuthUtils.getRequestHeader();
+        Utils.runOnBackgroundThread(() -> {
+            try {
+                List<Pair<String, String>> list = GetPlaylistsRequest
+                        .fetchRequestIfNeeded(targetPlaylistId, headers)
+                        .getPlaylists();
+                if (list != null) {
+                    boolean changed = false;
+                    for (Pair<String, String> pair : list) {
+                        if (pair != null && pair.first != null && pair.second != null && !pair.second.trim().isEmpty()) {
+                            playlistTitles.put(pair.first, pair.second.trim());
+                        }
+                    }
+                    String updatedInitial = resolvePlaylistInitial(targetPlaylistId);
+                    String current = savedOtherPlaylistBadges.get(targetVideoId);
+                    if (current != null && current.startsWith(targetPlaylistId + "|")) {
+                        String next = targetPlaylistId + "|" + updatedInitial;
+                        if (!next.equals(current)) {
+                            savedOtherPlaylistBadges.put(targetVideoId, next);
+                            changed = true;
+                        }
+                    }
+                    if (changed) {
+                        persistOtherPlaylistBadgesAsync();
+                        Utils.runOnMainThread(FeedVideoActionsPatch::updateWatchLaterBadges);
+                    }
+                }
+            } catch (Exception ex) {
+                Logger.printDebug(() -> "Could not fetch playlist titles for badge: " + ex.getMessage());
+            } finally {
+                playlistTitlesFetching = false;
+            }
+        });
+    }
+
+    private static void ensureOtherPlaylistBadgesLoaded() {
+        if (otherPlaylistBadgesLoaded) return;
+        synchronized (savedOtherPlaylistBadges) {
+            if (otherPlaylistBadgesLoaded) return;
+            try {
+                Context ctx = Utils.getContext();
+                if (ctx == null) return;
+                SharedPreferences prefs = ctx.getSharedPreferences(OTHER_PLAYLIST_PREFS, Context.MODE_PRIVATE);
+                String raw = prefs.getString(OTHER_PLAYLIST_KEY, "");
+                if (raw != null && !raw.isEmpty()) {
+                    for (String line : raw.split("\n")) {
+                        int eq = line.indexOf('=');
+                        if (eq > 0 && eq < line.length() - 1) {
+                            savedOtherPlaylistBadges.put(line.substring(0, eq), line.substring(eq + 1));
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                Logger.printDebug(() -> "Load other playlist badges failed: " + ex.getMessage());
+            } finally {
+                otherPlaylistBadgesLoaded = true;
+            }
+        }
+    }
+
+    private static void persistOtherPlaylistBadgesAsync() {
+        Utils.runOnBackgroundThread(() -> {
+            try {
+                Context ctx = Utils.getContext();
+                if (ctx == null) return;
+                StringBuilder sb = new StringBuilder();
+                int count = 0;
+                for (Map.Entry<String, String> entry : savedOtherPlaylistBadges.entrySet()) {
+                    if (count++ >= 500) break;
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(entry.getKey()).append('=').append(entry.getValue());
+                }
+                ctx.getSharedPreferences(OTHER_PLAYLIST_PREFS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(OTHER_PLAYLIST_KEY, sb.toString())
+                        .apply();
+            } catch (Exception ex) {
+                Logger.printDebug(() -> "Save other playlist badges failed: " + ex.getMessage());
+            }
+        });
+    }
+
     public static void onPlaylistEdit(String playlistId, List<MessageLite> actions) {
         if (!WATCH_LATER_BUTTON) {
             return;
@@ -1762,6 +1930,39 @@ public final class FeedVideoActionsPatch {
             final boolean isSavedPlaylist = savedPlaylistId.equals(playlistId);
             final boolean isWatchLater = SaveToWatchLaterPatch.WATCH_LATER_PLAYLIST_ID.equals(playlistId);
             if (!isSavedPlaylist && !isWatchLater) {
+                // Track saves/removals to ANY other playlist so the save badge shows a check + initial letter.
+                ensureOtherPlaylistBadgesLoaded();
+                boolean badgeChanged = false;
+                String addedVideoForTitle = null;
+                for (MessageLite message : actions) {
+                    PlaylistEdit.PlaylistEditAction action = PlaylistEdit.PlaylistEditAction.parseFrom(message.toByteArray());
+                    switch (action.getAction()) {
+                        case ACTION_ADD_VIDEO -> {
+                            String vid = action.getAddedVideoId();
+                            if (vid != null && !vid.isEmpty()) {
+                                savedOtherPlaylistBadges.put(vid, playlistId + "|" + resolvePlaylistInitial(playlistId));
+                                addedVideoForTitle = vid;
+                                badgeChanged = true;
+                            }
+                        }
+                        case ACTION_REMOVE_VIDEO_BY_VIDEO_ID -> {
+                            String vid = action.getRemovedVideoId();
+                            String existing = vid == null ? null : savedOtherPlaylistBadges.get(vid);
+                            if (existing != null && existing.startsWith(playlistId + "|")) {
+                                savedOtherPlaylistBadges.remove(vid);
+                                badgeChanged = true;
+                            }
+                        }
+                        default -> {}
+                    }
+                }
+                if (badgeChanged) {
+                    persistOtherPlaylistBadgesAsync();
+                    if (addedVideoForTitle != null) {
+                        fetchPlaylistTitlesIfNeeded(playlistId, addedVideoForTitle);
+                    }
+                    Utils.runOnMainThread(FeedVideoActionsPatch::updateWatchLaterBadges);
+                }
                 return;
             }
 

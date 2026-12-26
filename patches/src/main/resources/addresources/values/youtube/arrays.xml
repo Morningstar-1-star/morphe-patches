@@ -1579,4 +1579,14 @@
         <item>custom</item>
         <item>ambient</item>
     </string-array>
+    <string-array name="morphe_watched_cleanup_threshold_entries">
+        <item>80%</item>
+        <item>90%</item>
+        <item>100%</item>
+    </string-array>
+    <string-array name="morphe_watched_cleanup_threshold_entry_values" translatable="false">
+        <item>80</item>
+        <item>90</item>
+        <item>100</item>
+    </string-array>
 </resources>

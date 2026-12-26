@@ -16,6 +16,8 @@ import java.util.function.LongConsumer;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.youtube.patches.VideoInformation;
+import app.morphe.extension.youtube.patches.playback.VideoProgressStore;
+import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.shared.VideoState;
 
 /**
@@ -164,6 +166,8 @@ public final class AddOnApi {
      * Injection point.
      */
     public static void videoTimeChanged(long videoTime) {
+        VideoProgressStore.onPlaybackProgress(
+                VideoInformation.getVideoId(), videoTime, VideoInformation.getVideoLength());
         AddOnManager.ensureLoaded();
         for (LongConsumer listener : videoTimeListeners) {
             try {

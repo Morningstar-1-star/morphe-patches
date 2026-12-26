@@ -14,6 +14,8 @@ import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 
+import androidx.annotation.Nullable;
+
 import java.util.function.Consumer;
 
 import app.morphe.extension.shared.Logger;
@@ -34,6 +36,7 @@ public final class VideoEffectDialog {
      * Share of the screen height the list may take up, so the video above it stays visible.
      */
     private static final int MAX_LIST_HEIGHT_PERCENT = 40;
+    private static final int COMPACT_LIST_HEIGHT_PERCENT = 30;
 
     private VideoEffectDialog() {
     }
@@ -45,18 +48,28 @@ public final class VideoEffectDialog {
      */
     public static SheetBottomDialog.SlideDialog create(Context context,
                                                        Consumer<SheetBottomDialog.SlideDialog> onVideoNeedsReload) {
+        return create(context, onVideoNeedsReload, null);
+    }
+
+    public static SheetBottomDialog.SlideDialog create(Context context,
+                                                       Consumer<SheetBottomDialog.SlideDialog> onVideoNeedsReload,
+                                                       @Nullable Consumer<LinearLayout> extraControlsBuilder) {
         LinearLayout mainLayout = SheetBottomDialog.createMainLayout(context, str("morphe_video_effect_title"));
 
+        final int listHeightPct = extraControlsBuilder != null ? COMPACT_LIST_HEIGHT_PERCENT : MAX_LIST_HEIGHT_PERCENT;
         ListView listView = new ListView(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(
-                        Dim.pctHeight(MAX_LIST_HEIGHT_PERCENT), MeasureSpec.AT_MOST));
+                        Dim.pctHeight(listHeightPct), MeasureSpec.AT_MOST));
             }
         };
         listView.setDivider(null);
         listView.setAdapter(createAdapter(context));
         mainLayout.addView(listView);
+        if (extraControlsBuilder != null) {
+            extraControlsBuilder.accept(mainLayout);
+        }
 
         SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
 

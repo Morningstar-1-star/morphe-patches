@@ -70,6 +70,7 @@ import app.morphe.extension.shared.ui.AfterTextChanged;
 import app.morphe.extension.shared.utils.ActivityLifecycleAdapter;
 import app.morphe.extension.youtube.innertube.ElementTexts.Element;
 import app.morphe.extension.youtube.patches.CopyTextPatch;
+import app.morphe.extension.youtube.patches.LandscapeRelatedMenuHelper;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.components.FeedTitleModels;
 import app.morphe.extension.youtube.patches.dearrow.DeArrowBrandingRequest;
@@ -1334,6 +1335,7 @@ public final class RestoreOriginalTitlesPatch {
      * such as a video of the playlist panel.
      */
     public static void restoreOriginalTitle(TextView view, String videoId) {
+        LandscapeRelatedMenuHelper.attachIfRelatedOverlay(view, videoId);
         restoreViewTitle(view, videoId, USE_DEARROW && DeArrowPatch.useDeArrowTitlesForCurrentNavigation(), true);
     }
 

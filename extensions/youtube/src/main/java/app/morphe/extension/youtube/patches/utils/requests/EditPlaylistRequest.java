@@ -12,6 +12,8 @@ import androidx.annotation.Nullable;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Future;
@@ -43,6 +45,30 @@ public class EditPlaylistRequest {
             Map<String, String> requestHeader
     ) {
         return new EditPlaylistRequest(Objects.requireNonNull(videoId), playlistId, setVideoId, requestHeader);
+    }
+
+    /**
+     * Batch-removes playlist entries in a single InnerTube edit_playlist request.
+     * Must be called off the main thread.
+     */
+    public static boolean batchRemove(
+            String playlistId,
+            @Nullable Collection<String> setVideoIds,
+            @Nullable Collection<String> videoIds,
+            Map<String, String> requestHeader
+    ) {
+        Collection<String> setIds = setVideoIds != null ? setVideoIds : Collections.emptyList();
+        Collection<String> vIds = videoIds != null ? videoIds : Collections.emptyList();
+        if (setIds.isEmpty() && vIds.isEmpty()) {
+            return true;
+        }
+        JSONObject json = PlaylistRoutes.send(
+                PlaylistRoutes.EDIT_PLAYLIST,
+                PlaylistRoutes.removeVideosBody(playlistId, setIds, vIds),
+                requestHeader,
+                "Batch remove from playlist: " + playlistId
+        );
+        return json != null && "STATUS_SUCCEEDED".equals(json.optString("status"));
     }
 
     /**

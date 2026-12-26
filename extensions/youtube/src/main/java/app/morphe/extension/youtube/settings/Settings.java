@@ -97,6 +97,7 @@ import app.morphe.extension.youtube.patches.MiniplayerPatch.MiniplayerMovableAva
 import app.morphe.extension.youtube.patches.MiniplayerPatch.MiniplayerOverlayOpacityAvailability;
 import app.morphe.extension.youtube.patches.MiniplayerPatch.MiniplayerType;
 import app.morphe.extension.youtube.patches.NavigationBarPatch;
+import app.morphe.extension.youtube.patches.NightModeOverlay.ColorFilterPreset;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.HideCreateButtonAvailability;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.HideNotificationsButtonAvailability;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.NavigationBarStyle;
@@ -936,6 +937,18 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting NICONICO_COMMENTS_ENDED_PREMIERES = new BooleanSetting("morphe_niconico_comments_ended_premieres", TRUE, parent(NICONICO_COMMENTS));
     public static final BooleanSetting NICONICO_COMMENTS_TIMED_COMMENTS = new BooleanSetting("morphe_niconico_comments_timed_comments", TRUE, parent(NICONICO_COMMENTS));
     public static final BooleanSetting NICONICO_COMMENTS_TIMED_COMMENTS_WITH_REPLAY = new BooleanSetting("morphe_niconico_comments_timed_comments_with_replay", FALSE, parentsAll(NICONICO_COMMENTS, NICONICO_COMMENTS_TIMED_COMMENTS));
+    public static final BooleanSetting NICONICO_COMMENTS_SIDE_CHAT_LAYOUT = new BooleanSetting("morphe_niconico_comments_side_chat_layout", FALSE, parent(NICONICO_COMMENTS));
+    public static final BooleanSetting NIGHT_MODE = new BooleanSetting("morphe_night_mode", FALSE);
+    public static final IntegerSetting NIGHT_MODE_INTENSITY = new IntegerSetting("morphe_night_mode_intensity", 35, parent(NIGHT_MODE));
+    public static final BooleanSetting NIGHT_MODE_WARM = new BooleanSetting("morphe_night_mode_warm", FALSE, parent(NIGHT_MODE));
+    public static final IntegerSetting NIGHT_MODE_WARMTH = new IntegerSetting("morphe_night_mode_warmth", 45, parent(NIGHT_MODE));
+    public static final BooleanSetting NIGHT_MODE_PLAYER_ONLY = new BooleanSetting("morphe_night_mode_player_only", TRUE, parent(NIGHT_MODE));
+    public static final EnumSetting<ColorFilterPreset> NIGHT_MODE_COLOR_FILTER = new EnumSetting<>("morphe_night_mode_color_filter", ColorFilterPreset.NORMAL, parent(NIGHT_MODE));
+    public static final BooleanSetting LANDSCAPE_RELATED_VIDEO_MENU = new BooleanSetting("morphe_landscape_related_video_menu", TRUE);
+    public static final BooleanSetting LANDSCAPE_SWIPE_UP_ENLARGE = new BooleanSetting("morphe_landscape_swipe_up_enlarge", TRUE, parent(LANDSCAPE_RELATED_VIDEO_MENU));
+    public static final BooleanSetting WATCHED_CLEANUP_WATCH_LATER = new BooleanSetting("morphe_watched_cleanup_watch_later", TRUE);
+    public static final StringSetting WATCHED_CLEANUP_THRESHOLD = new StringSetting("morphe_watched_cleanup_threshold", "90", parent(WATCHED_CLEANUP_WATCH_LATER));
+    public static final StringSetting WATCHED_CLEANUP_PLAYLIST_IDS = new StringSetting("morphe_watched_cleanup_playlist_ids", "", parent(WATCHED_CLEANUP_WATCH_LATER));
 
     // Overlay buttons (Player)
     public static final BooleanSetting FULLSCREEN_VIDEO_SCALE_BUTTON = new BooleanSetting("morphe_fullscreen_video_scale_button", FALSE, true);
@@ -1230,6 +1243,7 @@ public class Settings extends SharedYouTubeSettings {
 
     // Video
     public static final EnumSetting<PlaybackBufferSize> PLAYBACK_BUFFER_SIZE = new EnumSetting<>("morphe_playback_buffer_size", PlaybackBufferSize.DEFAULT, true);
+    public static final BooleanSetting IGNORE_AUDIO_FOCUS = new BooleanSetting("morphe_ignore_audio_focus", FALSE);
     public static final IntegerSetting VIDEO_DELAY = new IntegerSetting("morphe_video_delay", 0);
     public static final BooleanSetting VIDEO_DELAY_BLUETOOTH_ONLY = new BooleanSetting("morphe_video_delay_bluetooth_only", TRUE);
     public static final BooleanSetting DISABLE_HDR_VIDEO = new BooleanSetting("morphe_disable_hdr_video", FALSE);
@@ -1247,7 +1261,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final FloatSetting PLAYBACK_SPEED_DEFAULT = new FloatSetting("morphe_playback_speed_default", -2.0f);
     public static final FloatSetting PLAYBACK_AUDIO_PITCH_DEFAULT = new FloatSetting("morphe_playback_audio_pitch_default", -2.0f);
     public static final BooleanSetting CUSTOM_SPEED_MENU = new BooleanSetting("morphe_custom_speed_menu", TRUE);
-    public static final BooleanSetting DISABLE_PLAYBACK_SPEED_MUSIC = new BooleanSetting("morphe_disable_playback_speed_music", FALSE, true);
+    public static final BooleanSetting DISABLE_PLAYBACK_SPEED_MUSIC = new BooleanSetting("morphe_disable_playback_speed_music", TRUE);
     public static final StringSetting PLAYBACK_SPEED_CHANNEL_WHITELIST = new StringSetting("morphe_playback_speed_channel_whitelist", "");
     public static final BooleanSetting ENABLE_PLAYBACK_AUDIO_PITCH = new BooleanSetting("morphe_enable_playback_audio_pitch_controls", FALSE, parent(CUSTOM_SPEED_MENU));
     public static final BooleanSetting PLAYBACK_AUDIO_TIME_STRETCHING = new BooleanSetting("morphe_playback_audio_time_stretching", FALSE, parentsAll(CUSTOM_SPEED_MENU, ENABLE_PLAYBACK_AUDIO_PITCH));
@@ -1978,5 +1992,9 @@ public class Settings extends SharedYouTubeSettings {
         SeekBarPreference.register(new SeekBarConfig(LIVE_CHAT_TRANSLATE_MAX_LENGTH,
                 20, LIVE_CHAT_TRANSLATE_MAX_LENGTH_NO_LIMIT, 20, "", 1,
                 StringRef.sf("morphe_no_limit")));
+        SeekBarPreference.register(new SeekBarConfig(NIGHT_MODE_INTENSITY,
+                5, 85, 5, "%"));
+        SeekBarPreference.register(new SeekBarConfig(NIGHT_MODE_WARMTH,
+                10, 100, 5, "%"));
     }
 }

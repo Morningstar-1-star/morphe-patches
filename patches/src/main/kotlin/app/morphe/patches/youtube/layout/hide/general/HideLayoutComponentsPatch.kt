@@ -191,6 +191,8 @@ val hideLayoutComponentsPatch = patch(
         setExtensionIsPatchIncluded(LAYOUT_COMPONENTS_FILTER)
 
         PreferenceScreen.PLAYER.addPreferences(
+            SwitchPreference("morphe_landscape_related_video_menu", summary = true),
+            SwitchPreference("morphe_landscape_swipe_up_enlarge", summary = true),
             PreferenceScreenPreference(
                 key = "morphe_hide_description_components_screen",
                 preferences = setOf(
@@ -368,6 +370,9 @@ val hideLayoutComponentsPatch = patch(
         }
 
         PreferenceScreen.FEED.addPreferences(
+            SwitchPreference("morphe_watched_cleanup_watch_later", summary = true),
+            ListPreference("morphe_watched_cleanup_threshold"),
+            TextPreference("morphe_watched_cleanup_playlist_ids"),
             SwitchPreference("morphe_show_full_feed_titles", summary = true),
             PreferenceScreenPreference(
                 key = "morphe_unwatched_videos_screen",

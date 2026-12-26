@@ -357,6 +357,10 @@ final class NiconicoCommentsOverlayView extends View {
         schedule.removeExpired(videoTimeMs);
         updateEmojiDemand(videoTimeMs);
         canvas.scale(layoutScale, layoutScale);
+        if (Settings.NICONICO_COMMENTS_SIDE_CHAT_LAYOUT.get()) {
+            drawSideChatLayout(canvas, videoTimeMs);
+            return;
+        }
         final float width = getLayoutWidth();
         int laneCount = getLaneCount();
         boolean hasActiveOrUpcomingComment = false;
@@ -398,6 +402,225 @@ final class NiconicoCommentsOverlayView extends View {
         setHighFrameRate(videoPlaying && hasVisibleComment);
         if (videoPlaying && hasActiveOrUpcomingComment) {
             postInvalidateOnAnimation();
+        }
+    }
+
+    /**
+     * Draws comments like YouTube Live Chat in a compact column on the right side,
+     * scrolling bottom-to-top with segment-aware multi-line wrapping so text NEVER crops
+     * on the left or right edge. Battery-friendly: does not force 120Hz display mode.
+     */
+    private void drawSideChatLayout(Canvas canvas, long videoTimeMs) {
+        final float width = getLayoutWidth();
+        final float height = getHeight() / layoutScale;
+        final boolean landscape = width > height;
+        final float panelMargin = 10f * density;
+        final float strokePad = Math.max(2f, strokePaint.getStrokeWidth());
+        final float panelWidth = Math.max(
+                100f * density,
+                Math.min(width - panelMargin * 2f, Math.min(width * (landscape ? 0.46f : 0.62f), landscape ? 310f * density : 260f * density))
+        );
+        final float panelLeft = Math.max(panelMargin, width - panelWidth - panelMargin);
+        final float panelTop = Math.max(8f * density, height * (1f - (displayAreaPercent / 100f) * 0.72f));
+        final float panelBottom = height - 12f * density;
+        final float rowGap = 6f * density;
+        final float padH = 9f * density;
+        final float padV = 5f * density;
+        final float lineHeight = fontMetrics.descent - fontMetrics.ascent + (2f * density);
+        final float maxTextWidth = Math.max(48f * density, panelWidth - (padH + strokePad) * 2f);
+        final int maxLines = 3;
+
+        List<CommentSchedule.ScheduledComment> active = new java.util.ArrayList<>();
+        boolean hasUpcoming = false;
+        for (CommentSchedule.ScheduledComment scheduled : schedule.comments()) {
+            long elapsedMs = videoTimeMs - scheduled.startTimeMs();
+            if (elapsedMs < 0) {
+                hasUpcoming = true;
+                continue;
+            }
+            active.add(scheduled);
+        }
+        active.sort((a, b) -> Long.compare(b.startTimeMs(), a.startTimeMs()));
+
+        canvas.save();
+        // Clip safely to the full panel width with stroke padding so left edges are never shaved.
+        canvas.clipRect(Math.max(0f, panelLeft - strokePad), Math.max(0f, panelTop),
+                width, panelBottom + strokePad);
+
+        long durationMs = Math.max(1_000L, schedule.getCommentDurationMs());
+        float cursorBottom = panelBottom;
+        boolean hasVisible = false;
+        for (int i = 0; i < active.size(); i++) {
+            CommentSchedule.ScheduledComment scheduled = active.get(i);
+            long elapsedMs = videoTimeMs - scheduled.startTimeMs();
+            float riseOffset = (i == 0)
+                    ? Math.min(1f, elapsedMs / (float) Math.min(durationMs, 4_000L)) * (lineHeight * 0.35f)
+                    : 0f;
+
+            NiconicoComment comment = scheduled.comment();
+            List<List<NiconicoComment.Segment>> lines = wrapCommentSegments(comment, maxTextWidth, maxLines);
+            if (lines.isEmpty()) continue;
+
+            float maxLineW = 0f;
+            for (List<NiconicoComment.Segment> line : lines) {
+                maxLineW = Math.max(maxLineW, measureSegmentsWidth(line));
+            }
+            final float boxWidth = Math.min(panelWidth, maxLineW + (padH + strokePad) * 2f);
+            final float boxLeft = Math.max(panelLeft, width - panelMargin - boxWidth);
+            final float cardHeight = lines.size() * lineHeight + padV * 2f;
+            final float cardBottom = cursorBottom - riseOffset;
+            final float cardTop = cardBottom - cardHeight;
+            cursorBottom = cardTop - rowGap;
+
+            if (cardBottom < panelTop) {
+                break;
+            }
+            hasVisible = true;
+            float alphaScale = 1f;
+            float fadeZone = Math.max(cardHeight, (panelBottom - panelTop) * 0.22f);
+            if (cardTop < panelTop + fadeZone) {
+                alphaScale = Math.max(0f, Math.min(1f, (cardBottom - panelTop) / fadeZone));
+            }
+            int savedAlpha = opacityPercent;
+            opacityPercent = Math.round(savedAlpha * alphaScale);
+
+            int pillColor = comment.backgroundColor() != Color.TRANSPARENT
+                    ? comment.backgroundColor()
+                    : 0x99000000;
+            backgroundPaint.setColor(applyOpacity(pillColor));
+            canvas.drawRoundRect(boxLeft, cardTop, boxLeft + boxWidth, cardBottom,
+                    8f * density, 8f * density, backgroundPaint);
+
+            fillPaint.setColor(applyOpacity(comment.membership() ? MEMBERSHIP_COLOR : Color.WHITE));
+            strokePaint.setColor(applyOpacity(Color.BLACK));
+
+            float startX = boxLeft + padH + strokePad * 0.5f;
+            float baseline = cardTop + padV - fontMetrics.ascent;
+            canvas.save();
+            canvas.clipRect(boxLeft + strokePad * 0.25f, cardTop,
+                    boxLeft + boxWidth - strokePad * 0.25f, cardBottom);
+            for (int l = 0; l < lines.size(); l++) {
+                drawSegments(canvas, lines.get(l), startX, baseline + (l * lineHeight));
+            }
+            canvas.restore();
+
+            opacityPercent = savedAlpha;
+        }
+        canvas.restore();
+
+        // Keep display at normal refresh rate in side-chat mode to save battery & reduce heat.
+        setHighFrameRate(false);
+        if (videoPlaying && (hasVisible || hasUpcoming)) {
+            postInvalidateDelayed(33L);
+        }
+    }
+
+    private List<List<NiconicoComment.Segment>> wrapCommentSegments(
+            NiconicoComment comment, float maxWidth, int maxLines) {
+        List<List<NiconicoComment.Segment>> lines = new java.util.ArrayList<>();
+        List<NiconicoComment.Segment> current = new java.util.ArrayList<>();
+        float currentWidth = 0f;
+        float emojiSize = fillPaint.getTextSize();
+
+        for (NiconicoComment.Segment seg : comment.segments()) {
+            if (lines.size() >= maxLines) break;
+            if (seg.isEmoji()) {
+                if (!current.isEmpty() && currentWidth + emojiSize > maxWidth) {
+                    lines.add(current);
+                    if (lines.size() >= maxLines) {
+                        current = new java.util.ArrayList<>();
+                        break;
+                    }
+                    current = new java.util.ArrayList<>();
+                    currentWidth = 0f;
+                }
+                current.add(seg);
+                currentWidth += emojiSize;
+                continue;
+            }
+            String remaining = seg.text;
+            while (!remaining.isEmpty() && lines.size() < maxLines) {
+                float avail = Math.max(emojiSize, maxWidth - currentWidth);
+                int count = fillPaint.breakText(remaining, true, avail, null);
+                if (count <= 0) {
+                    if (!current.isEmpty()) {
+                        lines.add(current);
+                        current = new java.util.ArrayList<>();
+                        currentWidth = 0f;
+                        continue;
+                    }
+                    count = 1;
+                }
+                if (count < remaining.length() && count > 1) {
+                    // Prefer breaking cleanly at a space when wrapping Latin text.
+                    int lastSpace = remaining.lastIndexOf(' ', count);
+                    if (lastSpace > 0 && lastSpace >= count / 2) {
+                        count = lastSpace;
+                    }
+                }
+                String piece = remaining.substring(0, count);
+                if (count < remaining.length() && lines.size() == maxLines - 1) {
+                    piece = piece.trim();
+                    if (piece.length() > 1) {
+                        piece = piece.substring(0, piece.length() - 1) + "…";
+                    }
+                    current.add(NiconicoComment.Segment.text(piece));
+                    lines.add(current);
+                    return lines;
+                }
+                current.add(NiconicoComment.Segment.text(piece));
+                currentWidth += fillPaint.measureText(piece);
+                remaining = stripLeadingSpaces(remaining.substring(count));
+                if (!remaining.isEmpty()) {
+                    lines.add(current);
+                    current = new java.util.ArrayList<>();
+                    currentWidth = 0f;
+                }
+            }
+        }
+        if (!current.isEmpty() && lines.size() < maxLines) {
+            lines.add(current);
+        }
+        return lines;
+    }
+
+    private static String stripLeadingSpaces(String s) {
+        int i = 0;
+        int len = s.length();
+        while (i < len && Character.isWhitespace(s.charAt(i))) {
+            i++;
+        }
+        return i == 0 ? s : s.substring(i);
+    }
+
+    private float measureSegmentsWidth(List<NiconicoComment.Segment> segments) {
+        float w = 0f;
+        for (NiconicoComment.Segment seg : segments) {
+            w += seg.isEmoji() ? fillPaint.getTextSize() : fillPaint.measureText(seg.text);
+        }
+        return w;
+    }
+
+    private void drawSegments(Canvas canvas, List<NiconicoComment.Segment> segments, float startX, float baseline) {
+        float x = startX;
+        for (NiconicoComment.Segment segment : segments) {
+            if (!segment.isEmoji()) {
+                canvas.drawText(segment.text, x, baseline, strokePaint);
+                canvas.drawText(segment.text, x, baseline, fillPaint);
+                x += fillPaint.measureText(segment.text);
+                continue;
+            }
+            float emojiSize = fillPaint.getTextSize();
+            EmojiImageCache.Entry<Bitmap> state = ensureEmojiImage(segment.imageUrl);
+            if (state != null && state.value != null) {
+                float centerY = baseline + ((fontMetrics.ascent + fontMetrics.descent) / 2);
+                emojiDestination.set(x, centerY - (emojiSize / 2), x + emojiSize, centerY + (emojiSize / 2));
+                canvas.drawBitmap(state.value, null, emojiDestination, fillPaint);
+            } else if (state == null || state.failed) {
+                canvas.drawText("□", x, baseline, strokePaint);
+                canvas.drawText("□", x, baseline, fillPaint);
+            }
+            x += emojiSize;
         }
     }
 

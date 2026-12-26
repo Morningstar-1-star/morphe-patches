@@ -217,9 +217,12 @@ public final class LocalQueuePatch {
             } else {
                 navigatePrevious();
             }
+            return true;
         }
-        // Consume the event even at either queue boundary so YouTube cannot fall through
-        // to a mix, history item, or suggested video.
+        // When the queue is empty and the user presses Next, let YouTube play its normal autoplay/next video.
+        if (next && size() == 0) {
+            return false;
+        }
         return true;
     }
 

@@ -55,6 +55,7 @@ import app.morphe.extension.youtube.patches.FeedThumbnailScrubPatch;
 import app.morphe.extension.youtube.patches.FeedVideoActionsPatch;
 import app.morphe.extension.youtube.patches.FeedViewCountPatch;
 import app.morphe.extension.youtube.patches.GlassThumbnailBadgesPatch;
+import app.morphe.extension.youtube.patches.LandscapeRelatedMenuHelper;
 import app.morphe.extension.youtube.patches.PostImageDownloadPatch;
 import app.morphe.extension.youtube.patches.PostTranslatePatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
@@ -2213,6 +2214,8 @@ public final class FeedVideoCardsPatch {
                     if (card == sideThumbnail || sideFrame != null) {
                         FeedViewCountPatch.onRowThumbnailLaidOut(card, PLAYLIST.equals(cardId) ? null : cardId, sideFrame);
                     }
+                    LandscapeRelatedMenuHelper.bindLithoFullscreenCard(
+                            card, PLAYLIST.equals(cardId) ? null : cardId, null);
                 }
                 // Not the video of a card with the thumbnail beside the texts.
                 String fullWidthCardVideoId = fullWidthCard && cards.isEmpty() ? cardVideoId : null;
@@ -2225,6 +2228,7 @@ public final class FeedVideoCardsPatch {
                     FeedViewCountPatch.onCardLaidOut(root, rootVideoId, null);
                 }
                 FeedVideoActionsPatch.onCardLaidOut(root, fullWidthCardVideoId, true);
+                LandscapeRelatedMenuHelper.bindLithoFullscreenCard(root, fullWidthCardVideoId, null);
                 PostImageDownloadPatch.onRootLaidOut(root);
                 PostTranslatePatch.onRootLaidOut(root);
             }
